@@ -441,9 +441,25 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('将 "name" 加入筛选…'));
     await tester.pumpAndSettle();
+    final firstValue = tester.widget<EditableText>(find.byType(EditableText).last);
+    expect(firstValue.focusNode.hasPrimaryFocus, isTrue);
+    expect(firstValue.controller.selection, const TextSelection(baseOffset: 0, extentOffset: 3));
     await tester.tap(find.text('应用'));
     await tester.pumpAndSettle();
     expect(describeFilterGroup(runner.runs.last.filter), 'name = 用户2');
+
+    await tester.tap(find.byKey(const ValueKey('cell-0-1')), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('将 "name" 加入筛选…'));
+    await tester.pumpAndSettle();
+    final addedValue = tester.widget<EditableText>(find.descendant(
+      of: find.byKey(const ValueKey('filter-value-1')),
+      matching: find.byType(EditableText),
+    ));
+    expect(addedValue.focusNode.hasPrimaryFocus, isTrue);
+    expect(addedValue.controller.selection, const TextSelection(baseOffset: 0, extentOffset: 3));
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
 
     final before = runner.runs.length;
     await tester.tap(find.byKey(const ValueKey('cell-0-0')), buttons: kSecondaryButton);

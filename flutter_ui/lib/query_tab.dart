@@ -480,7 +480,12 @@ class QueryTabState extends State<QueryTab> {
       );
     }
 
-    final result = await showFilterGroupDialog(context, columns: _columns, initial: initial);
+    final result = await showFilterGroupDialog(
+      context,
+      columns: _columns,
+      initial: initial,
+      focusLastValue: true,
+    );
     if (result == null || !mounted) return;
     setState(() => _filter = result);
     await _runView();

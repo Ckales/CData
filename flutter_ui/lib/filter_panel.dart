@@ -134,14 +134,20 @@ class FilterBar extends StatelessWidget {
 }
 
 /// 编辑分组筛选，组里可以再套组。取消返回 null，最外层一条都不留就是清除筛选
+/// 右键追加条件时，可用 [focusLastValue] 聚焦并选中最外层最后一条条件的值。
 Future<FilterGroup?> showFilterGroupDialog(
   BuildContext context, {
   required List<String> columns,
   required FilterGroup initial,
+  bool focusLastValue = false,
 }) {
   return showDialog<FilterGroup>(
     context: context,
-    builder: (context) => _FilterDialog(columns: columns, initial: initial),
+    builder: (context) => _FilterDialog(
+      columns: columns,
+      initial: initial,
+      focusLastValue: focusLastValue,
+    ),
   );
 }
 
@@ -167,10 +173,15 @@ class _GroupDraft extends _Node {
 class _FilterDialog extends StatefulWidget {
   final List<String> columns;
   final FilterGroup initial;
+  final bool focusLastValue;
 
   /// 单层筛选的调用方收不了分组，不给「添加分组」
 
-  const _FilterDialog({required this.columns, required this.initial});
+  const _FilterDialog({
+    required this.columns,
+    required this.initial,
+    required this.focusLastValue,
+  });
 
   @override
   State<_FilterDialog> createState() => _FilterDialogState();
@@ -178,12 +189,21 @@ class _FilterDialog extends StatefulWidget {
 
 class _FilterDialogState extends State<_FilterDialog> {
   late final _GroupDraft _root = _draftOf(widget.initial);
+  _Draft? _initialValueDraft;
 
   @override
   void initState() {
     super.initState();
     // 第一次打开给一条空的，省得再点「添加条件」
     if (_root.items.isEmpty) _root.items.add(_newDraft());
+    if (_root.items.last case final _Draft draft
+        when widget.focusLastValue && filterOpTakesValue(draft.op)) {
+      _initialValueDraft = draft;
+      draft.value.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: draft.value.text.length,
+      );
+    }
   }
 
   @override
@@ -450,6 +470,7 @@ class _FilterDialogState extends State<_FilterDialog> {
             child: TextField(
               key: ValueKey('filter-value-$key'),
               controller: draft.value,
+              autofocus: identical(draft, _initialValueDraft),
               enabled: filterOpTakesValue(draft.op),
               // 列表一行一个值，回车是换行；单值时回车直接应用
               minLines: 1,
