@@ -4,6 +4,7 @@ import 'package:cdata_flutter/mac_widgets.dart';
 import 'package:cdata_flutter/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -96,21 +97,84 @@ void main() {
     await tester.pumpAndSettle();
     expect(moves, isEmpty);
   });
+
+  testWidgets('鼠标悬停滚轮纵向滚动，标签条横向滚动', (tester) async {
+    final scrollable = await pumpManyTabs(tester);
+
+    Future<void> wheel(double dy) => tester.sendEventToBinding(
+          PointerScrollEvent(
+            position:
+                tester.getTopLeft(find.byType(MacTabStrip)) + const Offset(400, 16),
+            scrollDelta: Offset(0, dy),
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+
+    await wheel(120);
+    await tester.pump();
+    expect(scrollable.position.pixels, 120);
+
+    await wheel(-40);
+    await tester.pump();
+    expect(scrollable.position.pixels, 80);
+  });
+
+  testWidgets('按住 Shift 滚轮由滚动视图自己处理，不重复滚动', (tester) async {
+    final scrollable = await pumpManyTabs(tester);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendEventToBinding(
+      PointerScrollEvent(
+        position:
+            tester.getTopLeft(find.byType(MacTabStrip)) + const Offset(400, 16),
+        scrollDelta: const Offset(0, 120),
+        kind: PointerDeviceKind.mouse,
+      ),
+    );
+    await tester.pump();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+
+    // 只由滚动视图滚一次；外层 Listener 若再翻一遍就会变成 240
+    expect(scrollable.position.pixels, 120);
+  });
+}
+
+Future<ScrollableState> pumpManyTabs(WidgetTester tester) async {
+  await tester.pumpWidget(
+    _strip(
+      onReorder: (from, to) {},
+      tabs: [
+        for (var i = 0; i < 8; i++)
+          MacTab(key: ValueKey('tab-$i'), title: '标签$i'),
+      ],
+    ),
+  );
+  final scrollable = tester.state<ScrollableState>(
+    find.descendant(
+      of: find.byType(MacTabStrip),
+      matching: find.byType(Scrollable),
+    ),
+  );
+  // 8 × 132 + 32 加号按钮超过 800 宽的测试窗口，标签条必然溢出
+  expect(scrollable.position.maxScrollExtent, greaterThan(0));
+  return scrollable;
 }
 
 Widget _strip({
   required void Function(int from, int to) onReorder,
   bool Function(int index)? canReorder,
+  List<MacTab>? tabs,
 }) {
   return MaterialApp(
     theme: appTheme(Brightness.light),
     home: Scaffold(
       body: MacTabStrip(
-        tabs: const [
-          MacTab(key: ValueKey('tab-0'), title: '第一个'),
-          MacTab(key: ValueKey('tab-1'), title: '第二个'),
-          MacTab(key: ValueKey('tab-2'), title: '第三个'),
-        ],
+        tabs: tabs ??
+            const [
+              MacTab(key: ValueKey('tab-0'), title: '第一个'),
+              MacTab(key: ValueKey('tab-1'), title: '第二个'),
+              MacTab(key: ValueKey('tab-2'), title: '第三个'),
+            ],
         active: 0,
         onSelect: (_) {},
         onClose: (_) {},

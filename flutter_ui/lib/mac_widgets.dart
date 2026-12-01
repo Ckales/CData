@@ -4,6 +4,7 @@
 // 业务逻辑不进这里。
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -441,6 +442,26 @@ class _MacTabStripState extends State<MacTabStrip> {
     _scroll.jumpTo(target);
   }
 
+  /// 悬停在标签条上滚鼠标滚轮：把纵向滚动翻译成横向滚动标签页。
+  /// 触控板的横向手势（dx）本来就归滚动视图，Shift+滚轮也是，都不在这里翻，
+  /// 否则同一滚一下标签跑两倍
+  void _scrollWithWheel(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || event.kind != PointerDeviceKind.mouse) {
+      return;
+    }
+    final dy = event.scrollDelta.dy;
+    if (dy == 0.0 || !_scroll.hasClients) return;
+    final pressed = HardwareKeyboard.instance.logicalKeysPressed;
+    if (pressed.any(ScrollConfiguration.of(context).pointerAxisModifiers.contains)) {
+      return;
+    }
+    final max = _scroll.position.maxScrollExtent;
+    final target = (_scroll.offset + dy).clamp(0.0, max);
+    if (target == _scroll.offset) return;
+    _scroll.jumpTo(target);
+    event.respond(allowPlatformDefault: false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final mac = MacColors.of(context);
@@ -453,45 +474,48 @@ class _MacTabStripState extends State<MacTabStrip> {
         color: mac.toolbar,
         border: Border(bottom: BorderSide(color: mac.separator)),
       ),
-      child: SingleChildScrollView(
-        controller: _scroll,
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (var i = 0; i < tabs.length; i++) ...[
-              SizedBox(
-                key: tabs[i].key,
-                width: _tabWidth,
-                child: _TabCell(
-                  tab: tabs[i],
-                  index: i,
-                  selected: i == widget.active,
-                  // 只有一个标签时不给关，关了就只剩空白
-                  onClose: tabs.length > 1 ? () => widget.onClose(i) : null,
-                  onTap: () => widget.onSelect(i),
-                  onReorder: onReorder,
-                  onDragUpdate: onReorder == null ? null : _scrollWithDrag,
-                  canReorder: canReorder?.call(i) ?? onReorder != null,
+      child: Listener(
+        onPointerSignal: _scrollWithWheel,
+        child: SingleChildScrollView(
+          controller: _scroll,
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (var i = 0; i < tabs.length; i++) ...[
+                SizedBox(
+                  key: tabs[i].key,
+                  width: _tabWidth,
+                  child: _TabCell(
+                    tab: tabs[i],
+                    index: i,
+                    selected: i == widget.active,
+                    // 只有一个标签时不给关，关了就只剩空白
+                    onClose: tabs.length > 1 ? () => widget.onClose(i) : null,
+                    onTap: () => widget.onSelect(i),
+                    onReorder: onReorder,
+                    onDragUpdate: onReorder == null ? null : _scrollWithDrag,
+                    canReorder: canReorder?.call(i) ?? onReorder != null,
+                  ),
+                ),
+                // 可拖动区末尾留一个落点，方便拖到最后一格的右侧
+                if (onReorder != null &&
+                    (canReorder?.call(i) ?? true) &&
+                    (i + 1 == tabs.length || !(canReorder?.call(i + 1) ?? true)))
+                  _TabDropTail(index: i, onReorder: onReorder),
+              ],
+              Tooltip(
+                message: widget.addTooltip,
+                child: InkWell(
+                  onTap: widget.onAdd,
+                  child: SizedBox(
+                    width: 32,
+                    height: 32,
+                    child: Icon(Icons.add, size: 15, color: mac.secondaryText),
+                  ),
                 ),
               ),
-              // 可拖动区末尾留一个落点，方便拖到最后一格的右侧
-              if (onReorder != null &&
-                  (canReorder?.call(i) ?? true) &&
-                  (i + 1 == tabs.length || !(canReorder?.call(i + 1) ?? true)))
-                _TabDropTail(index: i, onReorder: onReorder),
             ],
-            Tooltip(
-              message: widget.addTooltip,
-              child: InkWell(
-                onTap: widget.onAdd,
-                child: SizedBox(
-                  width: 32,
-                  height: 32,
-                  child: Icon(Icons.add, size: 15, color: mac.secondaryText),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
