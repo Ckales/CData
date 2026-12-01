@@ -654,5 +654,21 @@ void main() {
       await menu(tester, 'users', '在新标签中打开');
       expect(opened, 'users');
     });
+
+    testWidgets('菜单开着时在另一张表上右键，新菜单直接出现在新位置', (tester) async {
+      await pumpSidebar(tester, FakeSchemaSource.simple());
+
+      // 先在最下面的表上开菜单：菜单盖住它下方，不会盖住最上面的表
+      await tester.tap(find.text('v_daily'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(find.text('刷新'), findsOneWidget);
+      final firstTop = tester.getTopLeft(find.text('刷新')).dy;
+
+      // 不先关掉旧菜单，直接在另一张表上再按右键
+      await tester.tap(find.text('orders'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(find.text('刷新'), findsOneWidget, reason: '新菜单要直接弹出来');
+      expect(tester.getTopLeft(find.text('刷新')).dy, lessThan(firstTop), reason: '新菜单要出现在新位置');
+    });
   });
 }

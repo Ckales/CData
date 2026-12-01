@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'context_menu.dart';
 import 'data_source.dart';
 import 'export_dialog.dart';
 import 'mac_widgets.dart';
@@ -185,7 +186,7 @@ class _TableSidebarState extends State<TableSidebar> {
   Future<T?> _showSidebarMenu<T>(
     RelativeRect position,
     List<PopupMenuEntry<T>> items,
-  ) => showMenu<T>(
+  ) => showContextMenu<T>(
     context: context,
     position: position,
     constraints: const BoxConstraints(minWidth: 250, maxWidth: 300),

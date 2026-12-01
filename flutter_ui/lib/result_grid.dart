@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'data_source.dart';
 
 import 'cell_editors.dart';
+import 'context_menu.dart';
 import 'export_dialog.dart';
 import 'insert_row_dialog.dart';
 import 'mac_widgets.dart';
@@ -1085,7 +1086,7 @@ class _ResultGridState extends State<ResultGrid> {
   /// 空白处没有行或单元格，只提供结果集和新增操作。
   Future<void> _showBlankMenu(Offset globalPosition) async {
     _gridFocus.requestFocus();
-    final choice = await showMenu<String>(
+    final choice = await showContextMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(
         globalPosition.dx, globalPosition.dy, globalPosition.dx, globalPosition.dy,
@@ -1140,7 +1141,7 @@ class _ResultGridState extends State<ResultGrid> {
     final editable = widget.summary.editability is Editability_Editable;
     final rows = _selected.contains(row) ? (_selected.toList()..sort()) : [row];
 
-    final choice = await showMenu<String>(
+    final choice = await showContextMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(
         globalPosition.dx,

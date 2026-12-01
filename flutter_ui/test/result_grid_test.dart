@@ -674,8 +674,10 @@ void main() {
       await pumpGrid(tester, FakeGridSource.rows(1, editability: const Editability.readOnly('没有主键')));
       await tester.tapAt(const Offset(100, 200), buttons: kSecondaryButton);
       await tester.pumpAndSettle();
-      final insert = tester.widget<PopupMenuItem<String>>(find.widgetWithText(PopupMenuItem<String>, '新增行…'));
-      expect(insert.enabled, isFalse);
+      final insert = tester.widget<InkWell>(
+        find.ancestor(of: find.text('新增行…'), matching: find.byType(InkWell)).first,
+      );
+      expect(insert.onTap, isNull);
       expect(find.text('刷新全部行'), findsNothing);
       expect(find.text('筛选…'), findsNothing);
       expect(find.text('导出…'), findsOneWidget);
@@ -800,11 +802,25 @@ void main() {
       await pumpGrid(tester, source);
 
       await rightClick(tester, cell(0, 1));
-      PopupMenuItem<String> item(String text) =>
-          tester.widget<PopupMenuItem<String>>(find.widgetWithText(PopupMenuItem<String>, text));
-      expect(item('将 "name" 设为 NULL').enabled, isFalse);
-      expect(item('删除行').enabled, isFalse);
-      expect(item('复制整行').enabled, isTrue);
+      InkWell item(String text) => tester.widget<InkWell>(
+        find.ancestor(of: find.text(text), matching: find.byType(InkWell)).first,
+      );
+      expect(item('将 "name" 设为 NULL').onTap, isNull);
+      expect(item('删除行').onTap, isNull);
+      expect(item('复制整行').onTap, isNotNull);
+    });
+
+    testWidgets('菜单开着时在另一格右键，新菜单直接出现在新位置', (tester) async {
+      await pumpGrid(tester, FakeGridSource.rows(3));
+
+      // 先在右下角的格子上开菜单：菜单盖住它右下方，不会盖住左上角
+      await rightClick(tester, cell(2, 1));
+      expect(find.text('复制 "name" 的值'), findsOneWidget);
+
+      // 不先关掉旧菜单，直接在左上角的格子上再按右键
+      await rightClick(tester, cell(0, 0));
+      expect(find.text('复制 "id" 的值'), findsOneWidget, reason: '新菜单要直接弹出来');
+      expect(find.text('复制 "name" 的值'), findsNothing, reason: '旧菜单要关掉');
     });
   });
 
