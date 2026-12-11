@@ -130,6 +130,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
+      - name: 准备 Flutter SDK 解压工具
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null; then
+            choco install unzip --yes --no-progress
+          fi
+          unzip -v >/dev/null
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
