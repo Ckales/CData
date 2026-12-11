@@ -59,7 +59,7 @@ TableStructure sampleStructure() {
   );
 }
 
-Future<void> pumpStructure(WidgetTester tester, FakeSchemaSource source, String table, {bool editable = false}) async {
+Future<void> pumpStructure(WidgetTester tester, FakeSchemaSource source, String table) async {
   tester.view.physicalSize = const Size(2000, 1400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -78,57 +78,57 @@ Future<void> pumpStructure(WidgetTester tester, FakeSchemaSource source, String 
   ));
   await tester.tap(find.text('打开'));
   await tester.pumpAndSettle();
-  if (!editable && find.text('查看').evaluate().isNotEmpty) {
-    await tester.tap(find.text('查看'));
-    await tester.pumpAndSettle();
-  }
 }
 
 void main() {
-  for (final editable in [true, false]) {
-    testWidgets('字段行单击选中并用快捷键复制名称 editable=$editable', (tester) async {
-      String? copied;
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
-        return null;
-      });
-      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
-      final source = FakeSchemaSource.simple()..structures['posts'] = sampleStructure();
-      await pumpStructure(tester, source, 'posts', editable: editable);
-      await tester.tap(find.text('title'));
-      await tester.pumpAndSettle();
-      for (final modifier in [LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.controlLeft]) {
-        await tester.sendKeyDownEvent(modifier);
-        await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
-        await tester.sendKeyUpEvent(modifier);
-        await tester.pump();
-        expect(copied, 'title');
-        copied = null;
-      }
-      final selectedRow = find.ancestor(
-        of: find.text('title'),
-        matching: find.byWidgetPredicate((widget) => widget is Semantics && widget.properties.selected == true),
-      );
-      expect(selectedRow, findsOneWidget);
-      await tester.tap(find.text('body'));
-      await tester.pumpAndSettle();
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-      await tester.pump();
-      expect(copied, 'body');
-      expect(source.applied, isEmpty);
+  testWidgets('字段行单击选中并用快捷键复制名称', (tester) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+      return null;
     });
-  }
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final source = FakeSchemaSource.simple()..structures['posts'] = sampleStructure();
+    await pumpStructure(tester, source, 'posts');
+    await tester.tap(find.text('title'));
+    await tester.pumpAndSettle();
+    for (final modifier in [LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.controlLeft]) {
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pump();
+      expect(copied, 'title');
+      copied = null;
+    }
+    final selectedRow = find.ancestor(
+      of: find.text('title'),
+      matching: find.byWidgetPredicate((widget) => widget is Semantics && widget.properties.selected == true),
+    );
+    expect(selectedRow, findsOneWidget);
+    await tester.tap(find.text('body'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(copied, 'body');
+    expect(source.applied, isEmpty);
+  });
 
   testWidgets('取消撤销未执行的索引修改并留在当前编辑页', (tester) async {
     final source = FakeSchemaSource.simple()..structures['posts'] = sampleStructure();
-    await pumpStructure(tester, source, 'posts', editable: true);
+    await pumpStructure(tester, source, 'posts');
     await tester.tap(find.text('索引 2'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('添加索引'));
     await tester.pumpAndSettle();
     expect(find.text('索引 3'), findsOneWidget);
+
+    await tester.tap(find.text('DDL'));
+    await tester.pumpAndSettle();
+    expect(find.text(sampleStructure().createSql), findsOneWidget);
+    await tester.tap(find.text('索引 3'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
@@ -140,7 +140,7 @@ void main() {
     expect(source.applied, isEmpty);
   });
 
-  testWidgets('只读结构超宽时显示可拖动的底部横向滚动条', (tester) async {
+  testWidgets('结构表格超宽时显示可拖动的底部横向滚动条', (tester) async {
     final source = FakeSchemaSource.simple()..structures['posts'] = sampleStructure();
     await pumpStructure(tester, source, 'posts');
 
@@ -154,7 +154,7 @@ void main() {
 
   testWidgets('打开结构后直接可编辑，无需再点编辑', (tester) async {
     final source = FakeSchemaSource.simple()..structures['posts'] = sampleStructure();
-    await pumpStructure(tester, source, 'posts', editable: true);
+    await pumpStructure(tester, source, 'posts');
 
     expect(find.byKey(const ValueKey('column-name-display-1')), findsOneWidget);
     expect(find.byKey(const ValueKey('column-name-1')), findsNothing, reason: '未双击时只有表格文字');
@@ -174,14 +174,13 @@ void main() {
 
     expect(find.text('shop.posts'), findsOneWidget);
     expect(find.text('列 4'), findsOneWidget);
-    expect(find.text('无'), findsOneWidget, reason: '没有默认值');
+    expect(find.text('无默认值'), findsOneWidget, reason: '没有默认值');
     expect(find.text("''"), findsOneWidget, reason: '空串默认值要带引号，不能显示成空白');
     expect(find.text('NULL'), findsOneWidget);
     expect(find.text('CURRENT_TIMESTAMP'), findsOneWidget, reason: '表达式不带引号');
-    expect(find.byIcon(Icons.key), findsOneWidget, reason: '主键列有标记');
   });
 
-  testWidgets('索引、外键、建表语句各一页，建表语句能复制', (tester) async {
+  testWidgets('表选项右侧直接查看并复制数据库现有 DDL', (tester) async {
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
@@ -189,23 +188,33 @@ void main() {
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
 
-    final source = FakeSchemaSource.simple()..structures['posts'] = sampleStructure();
+    final structure = sampleStructure();
+    final source = FakeSchemaSource.simple()..structures['posts'] = structure;
     await pumpStructure(tester, source, 'posts');
 
-    await tester.tap(find.text('索引 2'));
+    expect(find.text('查看'), findsNothing);
+    final tabs = tester.widget<TabBar>(find.byType(TabBar)).tabs;
+    expect(tabs.length, 6);
+    expect(tabs[4], same(tester.widget(find.ancestor(of: find.text('表选项'), matching: find.byType(Tab)))));
+    expect(tabs[5], same(tester.widget(find.ancestor(of: find.text('DDL'), matching: find.byType(Tab)))));
+    await tester.tap(find.text('DDL'));
     await tester.pumpAndSettle();
-    expect(find.text('title(10)'), findsOneWidget);
-
-    await tester.tap(find.text('外键 0'));
-    await tester.pumpAndSettle();
-    expect(find.text('没有外键'), findsOneWidget);
-
-    await tester.tap(find.text('建表语句'));
-    await tester.pumpAndSettle();
+    expect(find.text(structure.createSql), findsOneWidget);
     await tester.tap(find.text('复制'));
     await tester.pumpAndSettle();
-    expect(copied, startsWith('CREATE TABLE `posts`'));
-    expect(find.text('已复制'), findsOneWidget);
+    expect(copied, structure.createSql);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('已复制'), findsNothing);
+    expect(find.text('已添加到剪贴板'), findsOneWidget);
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('复制'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('已添加到剪贴板'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('已添加到剪贴板'), findsNothing);
+    expect(source.applied, isEmpty);
   });
 
   testWidgets('CHECK 一页显示约束；读不到时说明原因而不是显示「没有」', (tester) async {
@@ -214,7 +223,7 @@ void main() {
     await tester.tap(find.text('CHECK 1'));
     await tester.pumpAndSettle();
     expect(find.text('chk_title'), findsOneWidget);
-    expect(find.text('否（NOT ENFORCED）'), findsOneWidget);
+    expect(tester.widget<Checkbox>(find.byKey(const ValueKey('check-enforced-0'))).value, isFalse);
 
     await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
@@ -227,7 +236,7 @@ void main() {
       tableComment: '',
     );
     await pumpStructure(tester, source, 'old');
-    await tester.tap(find.text('CHECK'));
+    await tester.tap(find.text('CHECK 0'));
     await tester.pumpAndSettle();
     expect(find.textContaining('读不到 CHECK 约束'), findsOneWidget);
   });
@@ -237,7 +246,7 @@ void main() {
     expect(find.textContaining('表 missing 不存在'), findsOneWidget);
   });
 
-  testWidgets('面板嵌在页面里：没有关闭按钮，换表时重读并停在同一页', (tester) async {
+  testWidgets('面板嵌在页面里：切到视图时重读并停在 DDL 页', (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -245,11 +254,11 @@ void main() {
     final old = sampleStructure();
     final source = FakeSchemaSource.simple()
       ..structures['posts'] = sampleStructure()
-      ..structures['tags'] = TableStructure(
-        columns: [columnDef('tag', 'varchar(20)', const DefaultValue.noDefault())],
+      ..structures['post_titles'] = TableStructure(
+        columns: [columnDef('title', 'varchar(100)', const DefaultValue.noDefault())],
         indexes: const [],
         foreignKeys: const [],
-        createSql: 'CREATE TABLE `tags` (…)',
+        createSql: 'CREATE VIEW `post_titles` AS SELECT `title` FROM `posts`',
         tableComment: '',
         checks: old.checks,
       );
@@ -262,25 +271,18 @@ void main() {
     await tester.pumpWidget(page('posts'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('column-name-display-1')), findsOneWidget, reason: '嵌入页默认显示可双击编辑的表格');
-    await tester.tap(find.text('查看'));
-    await tester.pumpAndSettle();
-    expect(find.text('列 4'), findsOneWidget);
-    expect(find.text('编辑'), findsOneWidget);
     expect(find.byTooltip('关闭'), findsNothing);
     expect(find.byType(Dialog), findsNothing);
 
-    await tester.tap(find.text('索引 2'));
+    await tester.tap(find.text('DDL'));
     await tester.pumpAndSettle();
-    expect(find.text('title(10)'), findsOneWidget);
+    expect(find.text(sampleStructure().createSql), findsOneWidget);
 
-    await tester.pumpWidget(page('tags'));
+    await tester.pumpWidget(page('post_titles'));
     await tester.pumpAndSettle();
-    expect(source.structureLoads, 2, reason: '换表要重读');
-    expect(find.byKey(const ValueKey('column-name-display-0')), findsOneWidget, reason: '换表后默认进入表格式编辑页');
-    await tester.tap(find.text('查看'));
-    await tester.pumpAndSettle();
+    expect(source.structureLoads, 2);
     expect(find.text('列 1'), findsOneWidget);
-    expect(find.text('没有索引'), findsOneWidget, reason: '停在索引页，内容是新表的');
-    expect(find.text('title(10)'), findsNothing);
+    expect(find.text('CREATE VIEW `post_titles` AS SELECT `title` FROM `posts`'), findsOneWidget);
+    expect(find.text(sampleStructure().createSql), findsNothing);
   });
 }

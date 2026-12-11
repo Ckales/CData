@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -570,6 +572,8 @@ class _CheckRow {
 }
 
 class StructureEditorPanel extends StatefulWidget {
+  static const existingTableTabCount = 6;
+
   final SchemaSource source;
   final String database;
 
@@ -580,7 +584,6 @@ class StructureEditorPanel extends StatefulWidget {
   /// 嵌入结构页时由父层持有页签控制器，刷新草稿不重置当前页签。
   final bool inheritTabController;
   final VoidCallback? onApplied;
-  final VoidCallback? onView;
   final VoidCallback? onCancel;
 
   const StructureEditorPanel({
@@ -592,7 +595,6 @@ class StructureEditorPanel extends StatefulWidget {
     this.dialog = false,
     this.inheritTabController = false,
     this.onApplied,
-    this.onView,
     this.onCancel,
   });
 
@@ -616,6 +618,8 @@ class _StructureEditorPanelState extends State<StructureEditorPanel> {
   final _rowFormat = TextEditingController();
   bool _convertCharset = false;
   bool _previewing = false;
+  final _ddlCopyToast = OverlayPortalController();
+  Timer? _ddlCopyToastTimer;
 
   bool get _creating => widget.structure == null;
 
@@ -677,6 +681,7 @@ class _StructureEditorPanelState extends State<StructureEditorPanel> {
 
   @override
   void dispose() {
+    _ddlCopyToastTimer?.cancel();
     for (final column in [..._columns, ..._removedColumns]) {
       column.dispose();
     }
@@ -944,6 +949,7 @@ class _StructureEditorPanelState extends State<StructureEditorPanel> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final structure = widget.structure;
     final titleStyle = Theme.of(context).textTheme.titleMedium;
     final content = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -969,6 +975,7 @@ class _StructureEditorPanelState extends State<StructureEditorPanel> {
                         '外键 ${_foreignKeys.length}',
                         'CHECK ${_checks.length}',
                         '表选项',
+                        if (structure != null) 'DDL',
                       ],
                     ),
                   ),
@@ -978,7 +985,14 @@ class _StructureEditorPanelState extends State<StructureEditorPanel> {
                 child: ColoredBox(
                   color: scheme.surface,
                   child: TabBarView(
-                    children: [_columnsTab(), _indexesTab(), _foreignKeysTab(), _checksTab(), _optionsTab()],
+                    children: [
+                      _columnsTab(),
+                      _indexesTab(),
+                      _foreignKeysTab(),
+                      _checksTab(),
+                      _optionsTab(),
+                      if (structure != null) _ddlTab(structure.createSql),
+                    ],
                   ),
                 ),
               ),
@@ -996,13 +1010,6 @@ class _StructureEditorPanelState extends State<StructureEditorPanel> {
                           onPressed: widget.dialog ? () => Navigator.of(context).pop() : widget.onCancel,
                           child: const Text('取消'),
                         ),
-                        if (!widget.dialog) ...[
-                          const SizedBox(width: 8),
-                          OutlinedButton(
-                            onPressed: widget.onView,
-                            child: const Text('查看'),
-                          ),
-                        ],
                         const SizedBox(width: 8),
                         FilledButton(
                           onPressed: _previewing ? null : _preview,
@@ -1015,11 +1022,80 @@ class _StructureEditorPanelState extends State<StructureEditorPanel> {
               ),
             ],
         );
-    final editor = widget.inheritTabController ? content : DefaultTabController(length: 5, child: content);
+    final editor = widget.inheritTabController
+        ? content
+        : DefaultTabController(length: _creating ? 5 : StructureEditorPanel.existingTableTabCount, child: content);
     if (!widget.dialog) return editor;
     return Dialog(
       clipBehavior: Clip.antiAlias,
       child: SizedBox(width: 1100, height: 640, child: editor),
+    );
+  }
+
+  Widget _ddlTab(String createSql) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: Container(
+            color: scheme.surface,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(12),
+              child: SelectableText(
+                createSql,
+                style: const TextStyle(fontSize: 12, fontFamily: 'Menlo', height: 1.5),
+              ),
+            ),
+          ),
+        ),
+        Container(
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: scheme.outlineVariant))),
+          alignment: Alignment.centerRight,
+          child: OverlayPortal(
+            controller: _ddlCopyToast,
+            overlayChildBuilder: (_) => IgnorePointer(
+              child: Center(
+                child: Semantics(
+                  liveRegion: true,
+                  child: const Material(
+                    color: Color(0xFF484848),
+                    borderRadius: BorderRadius.all(Radius.circular(8)),
+                    child: SizedBox(
+                      width: 132,
+                      height: 120,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.check, size: 44, color: Color(0xFFDDDDDD)),
+                          SizedBox(height: 16),
+                          Text(
+                            '已添加到剪贴板',
+                            style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: createSql));
+                if (!mounted) return;
+                _ddlCopyToastTimer?.cancel();
+                _ddlCopyToast.show();
+                _ddlCopyToastTimer = Timer(const Duration(milliseconds: 1500), _ddlCopyToast.hide);
+              },
+              icon: const Icon(Icons.copy, size: 14),
+              label: const Text('复制'),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
