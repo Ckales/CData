@@ -649,6 +649,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('导出…'), findsOneWidget);
       expect(find.text('删除行'), findsNothing);
+      final delete = tester.widget<InkWell>(
+        find.ancestor(of: find.text('删除选中行'), matching: find.byType(InkWell)).first,
+      );
+      expect(delete.onTap, isNull);
       expect(find.text('复制整行'), findsNothing);
       await tester.tap(find.text('刷新全部行'));
       await tester.pumpAndSettle();
@@ -670,14 +674,62 @@ void main() {
       expect(find.text('1 行'), findsOneWidget);
     });
 
+    testWidgets('Shift 点行号从锚点连选，空白处菜单删除选中的整行', (tester) async {
+      final source = FakeGridSource.rows(5);
+      await pumpGrid(tester, source);
+      Finder rowNumber(int index) => find.byKey(ValueKey('row-number-$index'));
+
+      await tester.tap(rowNumber(3));
+      await shiftTap(tester, rowNumber(0));
+      expect(find.text('删除 4 行'), findsOneWidget);
+      await shiftTap(tester, rowNumber(1));
+      expect(find.text('删除 3 行'), findsOneWidget);
+
+      await tester.tapAt(const Offset(100, 220), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除 3 行').last);
+      await tester.pumpAndSettle();
+      expect(find.text('删除 3 行？'), findsOneWidget);
+      expect(source.deletes, isEmpty);
+      await tester.tap(find.widgetWithText(FilledButton, '删除'));
+      await tester.pumpAndSettle();
+      expect(source.deletes, [
+        [1, 2, 3],
+      ]);
+
+      await shiftTap(tester, rowNumber(0));
+      await shiftTap(tester, rowNumber(1));
+      expect(find.text('删除 2 行'), findsOneWidget);
+    });
+
+    testWidgets('空白处删除覆盖选中的单元格所在行，取消后保留数据', (tester) async {
+      final source = FakeGridSource.rows(4);
+      await pumpGrid(tester, source);
+      await tester.tap(cell(0, 0));
+      await shiftTap(tester, cell(2, 1));
+      await tester.tapAt(const Offset(100, 220), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除 3 行'));
+      await tester.pumpAndSettle();
+      expect(find.text('删除 3 行？'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(source.deletes, isEmpty);
+    });
+
     testWidgets('有数据时行下方空白处也有菜单，只读结果不能新增', (tester) async {
       await pumpGrid(tester, FakeGridSource.rows(1, editability: const Editability.readOnly('没有主键')));
+      await tester.tap(cell(0, 0));
       await tester.tapAt(const Offset(100, 200), buttons: kSecondaryButton);
       await tester.pumpAndSettle();
       final insert = tester.widget<InkWell>(
         find.ancestor(of: find.text('新增行…'), matching: find.byType(InkWell)).first,
       );
       expect(insert.onTap, isNull);
+      final delete = tester.widget<InkWell>(
+        find.ancestor(of: find.text('删除 1 行'), matching: find.byType(InkWell)).first,
+      );
+      expect(delete.onTap, isNull);
       expect(find.text('刷新全部行'), findsNothing);
       expect(find.text('筛选…'), findsNothing);
       expect(find.text('导出…'), findsOneWidget);

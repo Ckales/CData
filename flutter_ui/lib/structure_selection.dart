@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,7 +7,10 @@ import 'package:flutter/services.dart';
 class StructureColumnSelection extends StatefulWidget {
   final List<Object> rows;
   final List<String> names;
-  final Widget Function(int? selectedRow, ValueChanged<int> selectRow) builder;
+  final Widget Function(
+    Set<int> selectedRows,
+    void Function(int index, {required bool secondary}) selectRow,
+  ) builder;
 
   const StructureColumnSelection({
     super.key,
@@ -21,7 +26,16 @@ class StructureColumnSelection extends StatefulWidget {
 
 class _StructureColumnSelectionState extends State<StructureColumnSelection> {
   final _focus = FocusNode();
-  Object? _selected;
+  final _selected = Set<Object>.identity();
+  Object? _anchor;
+
+  @override
+  void didUpdateWidget(StructureColumnSelection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final currentRows = Set<Object>.identity()..addAll(widget.rows);
+    _selected.retainAll(currentRows);
+    if (!currentRows.contains(_anchor)) _anchor = null;
+  }
 
   @override
   void dispose() {
@@ -29,22 +43,48 @@ class _StructureColumnSelectionState extends State<StructureColumnSelection> {
     super.dispose();
   }
 
-  void _select(int index) {
-    setState(() => _selected = widget.rows[index]);
+  void _select(int index, {required bool secondary}) {
+    final row = widget.rows[index];
+    final keyboard = HardwareKeyboard.instance;
+    final anchorIndex = widget.rows.indexWhere((row) => identical(row, _anchor));
+    if (!secondary || !_selected.contains(row)) {
+      setState(() {
+        if (!secondary && keyboard.isShiftPressed && anchorIndex >= 0) {
+          _selected
+            ..clear()
+            ..addAll(widget.rows.getRange(
+              math.min(anchorIndex, index),
+              math.max(anchorIndex, index) + 1,
+            ));
+        } else if (!secondary &&
+            (keyboard.isMetaPressed || keyboard.isControlPressed)) {
+          if (!_selected.remove(row)) _selected.add(row);
+          _anchor = _selected.isEmpty ? null : row;
+        } else {
+          _selected
+            ..clear()
+            ..add(row);
+          _anchor = row;
+        }
+      });
+    }
     // 输入框已经在此焦点子树中时，让它继续处理文本选择和复制。
     if (!_focus.hasFocus) _focus.requestFocus();
   }
 
-  void _copy() {
-    final index = _selected == null ? -1 : widget.rows.indexOf(_selected!);
-    if (index >= 0) {
-      Clipboard.setData(ClipboardData(text: widget.names[index]));
+  void _copy(Set<int> selectedRows) {
+    if (selectedRows.isNotEmpty) {
+      final names = selectedRows.map((index) => widget.names[index]);
+      Clipboard.setData(ClipboardData(text: names.join('\n')));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final index = _selected == null ? -1 : widget.rows.indexOf(_selected!);
+    final selectedRows = {
+      for (var i = 0; i < widget.rows.length; i++)
+        if (_selected.contains(widget.rows[i])) i,
+    };
     return Focus(
       focusNode: _focus,
       onKeyEvent: (node, event) {
@@ -54,12 +94,12 @@ class _StructureColumnSelectionState extends State<StructureColumnSelection> {
             event.logicalKey == LogicalKeyboardKey.keyC &&
             (keyboard.isMetaPressed || keyboard.isControlPressed) &&
             !keyboard.isAltPressed && !keyboard.isShiftPressed) {
-          _copy();
+          _copy(selectedRows);
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
       },
-      child: widget.builder(index < 0 ? null : index, _select),
+      child: widget.builder(selectedRows, _select),
     );
   }
 }

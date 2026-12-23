@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show kPrimaryButton, kSecondaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'context_menu.dart';
 import 'data_source.dart';
 import 'mac_widgets.dart';
 import 'structure_selection.dart';
@@ -184,6 +186,8 @@ class _InlineTextCellState extends State<_InlineTextCell> {
   }
 
   void _startEditing() {
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isShiftPressed || keyboard.isMetaPressed || keyboard.isControlPressed) return;
     setState(() => _editing = true);
     _inputFocus.requestFocus();
   }
@@ -900,15 +904,15 @@ class _StructureEditorPanelState extends State<StructureEditorPanel> {
   }
 
   /// 删列时把索引、外键里引用它的地方一起拿掉；拿空了的索引留给 core 报错，不偷偷删索引
-  void _removeColumn(_ColumnRow column) {
+  void _removeColumns(Set<_ColumnRow> columns) {
     setState(() {
-      _columns.remove(column);
-      _removedColumns.add(column);
+      _removedColumns.addAll(_columns.where(columns.contains));
+      _columns.removeWhere(columns.contains);
       for (final index in _indexes) {
-        index.parts.removeWhere((part) => part.column == column);
+        index.parts.removeWhere((part) => columns.contains(part.column));
       }
       for (final fk in _foreignKeys) {
-        fk.pairs.removeWhere((pair) => pair.column == column);
+        fk.pairs.removeWhere((pair) => columns.contains(pair.column));
       }
     });
   }
@@ -918,9 +922,12 @@ class _StructureEditorPanelState extends State<StructureEditorPanel> {
     setState(() => _columns.insert(to, _columns.removeAt(from)));
   }
 
-  Future<void> _showColumnMenu(int index, Offset position) async {
+  Future<void> _showColumnMenu(int index, Offset position, Set<int> selectedRows) async {
     final column = _columns[index];
-    final choice = await showMenu<String>(
+    final columnsToDelete = selectedRows.contains(index)
+        ? {for (final row in selectedRows) _columns[row]}
+        : {column};
+    final choice = await showContextMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(position.dx, position.dy, position.dx, position.dy),
       constraints: const BoxConstraints(minWidth: 210, maxWidth: 260),
@@ -931,7 +938,12 @@ class _StructureEditorPanelState extends State<StructureEditorPanel> {
         desktopMenuItem(value: 'up', label: '上移', icon: Icons.arrow_upward, enabled: index > 0),
         desktopMenuItem(value: 'down', label: '下移', icon: Icons.arrow_downward, enabled: index < _columns.length - 1),
         const PopupMenuDivider(height: 8),
-        desktopMenuItem(value: 'delete', label: '删除列', icon: Icons.delete_outline, destructive: true),
+        desktopMenuItem(
+          value: 'delete',
+          label: columnsToDelete.length == 1 ? '删除列' : '删除 ${columnsToDelete.length} 列',
+          icon: Icons.delete_outline,
+          destructive: true,
+        ),
       ],
     );
     if (!mounted || choice == null) return;
@@ -942,7 +954,7 @@ class _StructureEditorPanelState extends State<StructureEditorPanel> {
       case 'duplicate': _duplicateColumn(current);
       case 'up': _moveColumn(current, current - 1);
       case 'down': _moveColumn(current, current + 1);
-      case 'delete': _removeColumn(column);
+      case 'delete': _removeColumns(columnsToDelete);
     }
   }
 
@@ -1126,15 +1138,15 @@ class _StructureEditorPanelState extends State<StructureEditorPanel> {
           child: StructureColumnSelection(
             rows: _columns,
             names: [for (final column in _columns) column.name.text],
-            builder: (selectedRow, selectRow) => _Table(
-              selectedRow: selectedRow,
+            builder: (selectedRows, selectRow) => _Table(
+              selectedRows: selectedRows,
               onRowSelected: selectRow,
               widths: _columnWidths,
               headers: const ['列名', '类型', '可空', '默认值', '自增', 'ON UPDATE', '排序规则', '注释'],
               rows: [for (var i = 0; i < _columns.length; i++) _columnRow(i)],
               headerHeight: 29,
               rowHeight: 29,
-              onRowSecondaryTap: _showColumnMenu,
+              onRowSecondaryTap: (row, position) => _showColumnMenu(row, position, selectedRows),
             ),
           ),
         ),
@@ -1662,8 +1674,8 @@ class _Table extends StatefulWidget {
   final double headerHeight;
   final double? rowHeight;
   final Future<void> Function(int row, Offset position)? onRowSecondaryTap;
-  final int? selectedRow;
-  final ValueChanged<int>? onRowSelected;
+  final Set<int> selectedRows;
+  final void Function(int index, {required bool secondary})? onRowSelected;
 
   const _Table({
     required this.widths,
@@ -1672,7 +1684,7 @@ class _Table extends StatefulWidget {
     this.headerHeight = 22,
     this.rowHeight,
     this.onRowSecondaryTap,
-    this.selectedRow,
+    this.selectedRows = const {},
     this.onRowSelected,
   });
 
@@ -1682,7 +1694,6 @@ class _Table extends StatefulWidget {
 
 class _TableState extends State<_Table> {
   final _hScroll = ScrollController();
-  int? _menuRow;
 
   @override
   void dispose() {
@@ -1733,22 +1744,24 @@ class _TableState extends State<_Table> {
                       for (var i = 0; i < widget.rows.length; i++)
                         Listener(
                           behavior: HitTestBehavior.opaque,
-                          onPointerDown: widget.onRowSelected == null ? null : (_) => widget.onRowSelected!(i),
+                          onPointerDown: widget.onRowSelected == null
+                              ? null
+                              : (event) {
+                                  if (event.buttons == kPrimaryButton || event.buttons == kSecondaryButton) {
+                                    widget.onRowSelected!(i, secondary: event.buttons == kSecondaryButton);
+                                  }
+                                },
                           child: Semantics(
-                            selected: widget.onRowSelected == null ? null : widget.selectedRow == i,
+                            selected: widget.onRowSelected == null ? null : widget.selectedRows.contains(i),
                             child: GestureDetector(
                               key: widget.onRowSecondaryTap == null ? null : ValueKey('column-row-$i'),
                               behavior: HitTestBehavior.opaque,
                               onSecondaryTapUp: widget.onRowSecondaryTap == null
                                   ? null
-                                  : (details) async {
-                                      setState(() => _menuRow = i);
-                                      await widget.onRowSecondaryTap!(i, details.globalPosition);
-                                      if (mounted) setState(() => _menuRow = null);
-                                    },
+                                  : (details) => widget.onRowSecondaryTap!(i, details.globalPosition),
                               child: Container(
                                 height: widget.rowHeight,
-                                color: _menuRow == i || widget.selectedRow == i
+                                color: widget.selectedRows.contains(i)
                                     ? scheme.primaryContainer
                                     : i.isOdd ? scheme.surfaceContainerLow : scheme.surface,
                                 padding: widget.rowHeight == null ? const EdgeInsets.symmetric(vertical: 2) : null,

@@ -372,6 +372,70 @@ void main() {
     expect(draft.indexes[1].parts, isEmpty, reason: '拿空的索引留给 core 报错，界面不偷偷删索引');
   });
 
+  testWidgets('Shift 多选后右键删除整组选中列', (tester) async {
+    final source = await openEditor(tester);
+    final title = find.text('title');
+    final body = find.text('body');
+
+    await tester.tap(title);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.tap(body);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await settle(tester);
+    await tester.tap(body, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('删除 2 列'), findsOneWidget);
+    await tester.tap(find.text('删除 2 列'));
+    await settle(tester);
+
+    await tester.tap(find.text('预览 DDL'));
+    await settle(tester);
+    final draft = source.previews.single;
+    expect([for (final column in draft.columns) column.name], ['id']);
+    expect(draft.indexes[1].parts, isEmpty);
+    expect(source.applied, isEmpty);
+  });
+
+  testWidgets('菜单打开时在别的字段右键会切换到新字段', (tester) async {
+    final source = await openEditor(tester);
+    final title = find.text('title');
+    final body = find.text('body');
+    final id = find.text('id');
+
+    await tester.tap(title);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.tap(body);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await settle(tester);
+    await tester.tap(body, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('删除 2 列'), findsOneWidget);
+
+    final oldMenu = tester.getRect(
+      find.ancestor(of: find.text('复制列'), matching: find.byType(Material)).first,
+    );
+    expect(oldMenu.contains(tester.getCenter(id)), isFalse);
+    await tester.tap(id, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('删除 2 列'), findsNothing);
+    expect(find.text('删除列'), findsOneWidget);
+    final moveUp = tester.widget<InkWell>(
+      find.ancestor(of: find.text('上移'), matching: find.byType(InkWell)).first,
+    );
+    expect(moveUp.onTap, isNull, reason: '行号为 0 的字段不能上移');
+    await tester.tap(find.text('复制列'));
+    await settle(tester);
+    await tester.tap(find.text('预览 DDL'));
+    await settle(tester);
+    expect(
+      [for (final column in source.previews.single.columns) column.name],
+      ['id', 'id_copy', 'title', 'body'],
+    );
+    expect(source.applied, isEmpty);
+  });
+
   testWidgets('右键复制列插在原列后，保留完整类型但作为新列提交', (tester) async {
     final source = await openEditor(tester);
     await tester.tap(find.byKey(const ValueKey('column-row-1')), buttons: kSecondaryButton);

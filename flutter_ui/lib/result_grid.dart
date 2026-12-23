@@ -106,6 +106,7 @@ class _ResultGridState extends State<ResultGrid> {
 
   /// 点行号选中的行，删除用
   final Set<int> _selected = {};
+  int? _rowSelectionAnchor;
   final _scroll = ScrollController();
 
   bool _loading = false;
@@ -175,7 +176,7 @@ class _ResultGridState extends State<ResultGrid> {
       _windowStart = 0;
       _windowRows = [];
       _totalRows = widget.summary.totalRows.toInt();
-      _selected.clear();
+      _clearRowSelection();
       _anchor = null;
       _corner = null;
       // 同一批列（比如点列头排序重跑）保留当前布局，换了列才重新读
@@ -507,14 +508,29 @@ class _ResultGridState extends State<ResultGrid> {
 
   /// 点行号选中整行，复制时生成 INSERT 语句。同时清掉单元格选区，
   /// 两种选中是互斥的，否则复制时不知道该按哪个走
-  void _toggleSelected(int rowIndex) {
+  void _selectRow(int rowIndex) {
     _gridFocus.requestFocus();
     setState(() {
-      if (!_selected.remove(rowIndex)) _selected.add(rowIndex);
+      final anchor = _rowSelectionAnchor;
+      if (HardwareKeyboard.instance.isShiftPressed && anchor != null) {
+        final first = math.min(anchor, rowIndex);
+        final last = math.max(anchor, rowIndex);
+        _selected
+          ..clear()
+          ..addAll(Iterable<int>.generate(last - first + 1, (i) => first + i));
+      } else {
+        if (!_selected.remove(rowIndex)) _selected.add(rowIndex);
+        _rowSelectionAnchor = _selected.isEmpty ? null : rowIndex;
+      }
       _anchor = null;
       _corner = null;
       _notice = null;
     });
+  }
+
+  void _clearRowSelection() {
+    _selected.clear();
+    _rowSelectionAnchor = null;
   }
 
   /// 新增一行。initial 是「复制行」带进来的原值
@@ -597,6 +613,7 @@ class _ResultGridState extends State<ResultGrid> {
 
   /// 删若干行。直接写库、不能撤销，所以不管几行都要确认
   Future<void> _deleteRows(List<int> rows) async {
+    final source = widget.source;
     setState(() => _refusal = null);
 
     final confirmed = await showDialog<bool>(
@@ -617,21 +634,21 @@ class _ResultGridState extends State<ResultGrid> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || widget.source != source) return;
 
     try {
-      final total = await widget.source.deleteRows(rows);
-      if (!mounted) return;
+      final total = await source.deleteRows(rows);
+      if (!mounted || widget.source != source) return;
       setState(() {
         _totalRows = total;
-        _selected.clear();
+        _clearRowSelection();
         _editing = null;
         _anchor = null;
         _corner = null;
       });
       await _loadWindow(math.min(_windowStart, math.max(0, total - _windowSize)), force: true);
     } catch (e) {
-      if (mounted) setState(() => _refusal = '$e');
+      if (mounted && widget.source == source) setState(() => _refusal = '$e');
     }
   }
 
@@ -654,7 +671,7 @@ class _ResultGridState extends State<ResultGrid> {
     setState(() {
       _notice = null;
       // 选了单元格就取消行选中：复制只复制这一格，不复制 INSERT
-      _selected.clear();
+      _clearRowSelection();
       if (HardwareKeyboard.instance.isShiftPressed && _anchor != null) {
         _corner = (row: row, position: position);
       } else {
@@ -750,7 +767,7 @@ class _ResultGridState extends State<ResultGrid> {
     setState(() {
       _notice = null;
       // 键盘移动选中单元格，和点单元格一样取消行选中
-      _selected.clear();
+      _clearRowSelection();
       if (extend && _anchor != null) {
         _corner = cell;
       } else {
@@ -1083,9 +1100,15 @@ class _ResultGridState extends State<ResultGrid> {
     }
   }
 
-  /// 空白处没有行或单元格，只提供结果集和新增操作。
+  /// 从空白处操作时，删除目标来自当前选区。
   Future<void> _showBlankMenu(Offset globalPosition) async {
     _gridFocus.requestFocus();
+    final source = widget.source;
+    final editable = widget.summary.editability is Editability_Editable;
+    final range = _range;
+    final rows = _selected.isNotEmpty
+        ? (_selected.toList()..sort())
+        : [if (range != null) for (var row = range.top; row <= range.bottom; row++) row];
     final choice = await showContextMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(
@@ -1095,7 +1118,14 @@ class _ResultGridState extends State<ResultGrid> {
       items: [
         desktopMenuItem(
           value: 'insert', label: '新增行…', icon: Icons.add,
-          enabled: widget.summary.editability is Editability_Editable,
+          enabled: editable,
+        ),
+        desktopMenuItem(
+          value: 'delete',
+          label: rows.isEmpty ? '删除选中行' : '删除 ${rows.length} 行',
+          icon: Icons.delete_outline,
+          enabled: editable && rows.isNotEmpty,
+          destructive: true,
         ),
         const PopupMenuDivider(height: 8),
         if (widget.onRefreshAll != null)
@@ -1109,6 +1139,8 @@ class _ResultGridState extends State<ResultGrid> {
     switch (choice) {
       case 'insert':
         await _insertRow();
+      case 'delete':
+        if (widget.source == source) await _deleteRows(rows);
       case 'refresh-all':
         widget.onRefreshAll?.call();
       case 'filter':
@@ -1346,7 +1378,7 @@ class _ResultGridState extends State<ResultGrid> {
                                         _showCellMenu(index, position, globalPosition),
                                     rowNumber: index + 1,
                                     selected: _selected.contains(index),
-                                    onTapRowNumber: () => _toggleSelected(index),
+                                    onTapRowNumber: () => _selectRow(index),
                                     cells: cells,
                                     columns: columns,
                                     order: _order,
